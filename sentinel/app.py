@@ -43,6 +43,43 @@ def write_status(status_path: Path, health: dict):
         pass
 
 
+def _wants_16_9_stretch(camera, config) -> bool:
+    if camera.stretch_4_3_to_16_9 is not None:
+        return camera.stretch_4_3_to_16_9
+    return config.clips.stretch_4_3_to_16_9
+
+
+def _stretch_4_3_to_16_9(image: bytes) -> bytes:
+    """Horizontally unsqueeze a 4:3 frame showing squeezed 16:9 content.
+
+    Returns the original bytes if Pillow is unavailable or the frame
+    is not ~4:3.
+    """
+    try:
+        import io
+
+        from PIL import Image
+
+        with Image.open(io.BytesIO(image)) as opened:
+            width, height = opened.size
+            if (
+                height <= 0
+                or not 0.6 < width / height < 1.7
+                or abs(width / height - 4 / 3) > 0.12
+            ):
+                return image
+
+            output_width = (height * 16 // 9) // 2 * 2
+            resized = opened.convert("RGB").resize(
+                (output_width, height), Image.LANCZOS
+            )
+            buf = io.BytesIO()
+            resized.save(buf, format="JPEG", quality=92)
+            return buf.getvalue()
+    except Exception:
+        return image
+
+
 def check_consumers(config, sources):
     """Watchdog: warn if a go2rtc stream accumulates too many
     stale keyframe (snapshot) consumers. Returns True if any
@@ -260,12 +297,11 @@ def main():
 
                 changed = state.update(interesting)
 
-                if interesting:
+                if changed:
+
                     clip_manager.notify_detection(
                         camera.name
                     )
-
-                if changed:
 
                     if config.storage.save_detections:
                         save_image = image
@@ -285,6 +321,14 @@ def main():
                                     "image",
                                     camera.name,
                                 )
+                                if _wants_16_9_stretch(
+                                    camera, config
+                                ):
+                                    save_image = (
+                                        _stretch_4_3_to_16_9(
+                                            save_image
+                                        )
+                                    )
 
                         filename = storage.save(
                             camera.name,
@@ -348,7 +392,34 @@ def main():
                             )
 
                 elif interesting:
-                    storage.save_latest(camera.name, image)
+                    save_image = image
+
+                    if camera.name in save_sources:
+                        try:
+                            save_image = (
+                                save_sources[
+                                    camera.name
+                                ].get_snapshot()
+                            )
+                        except Exception:
+                            logger.warning(
+                                "%s: Save source fetch "
+                                "failed, using detection "
+                                "image",
+                                camera.name,
+                            )
+                            if _wants_16_9_stretch(
+                                camera, config
+                            ):
+                                save_image = (
+                                    _stretch_4_3_to_16_9(
+                                        save_image
+                                    )
+                                )
+
+                    storage.save_latest(
+                        camera.name, save_image
+                    )
                     logger.info(
                         "Latest snapshot refreshed - "
                         "duplicate suppressed"
