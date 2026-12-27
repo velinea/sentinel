@@ -101,6 +101,17 @@ cameras:
       - dog
       - cat
 
+  - name: bird_feeder
+    entity: camera.piha_tapo_c500_live_view
+    source: go2rtc
+    go2rtc_src: bird_feeder_sub
+    go2rtc_save_src: bird_feeder_main
+    objects:
+      - person
+      - cat
+      - bird
+      - squirrel
+
 # Example: go2rtc camera source
 # cameras:
 #   - name: front_door
