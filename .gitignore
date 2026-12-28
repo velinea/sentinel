@@ -29,6 +29,7 @@ clips/
 
 # Local configuration
 config.yaml
+go2rtc.yaml
 
 # OS
 .DS_Store
